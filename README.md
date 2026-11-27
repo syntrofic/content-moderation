@@ -2,7 +2,11 @@
 
 Rust HTTP 服务，接收一段文字或一张图片，通过 OpenRouter Decisions API 调用 `liquid/d1.2`。沿用图片服务的异步提交、轮询和后台并发处理方式。任务完成时，响应正文为 `合格` 或 `不合格`。 [模型文档](https://openrouter.ai/liquid/d1.2/)
 
-## 运行
+## 公司内网接入
+
+生产服务运行在 RackNerd。RackNerd 上的应用后端直接调用 `http://127.0.0.1:18181`，其他受控主机通过内网通道或 SSH 隧道访问。部署时将运维仓 `credentials/apps/content-moderation/secrets.json` 中的 `api_token` 注入业务后端。提交和查询任务都使用 `Authorization: Bearer <token>`。 [部署与运维手册](https://github.com/syntrofic/secret/tree/main/services/content-moderation)
+
+## 本地运行
 
 使用 Rust 1.100 或更新版本。参照 [.env.example](.env.example) 通过运行环境提供 `OPENROUTER_API_KEY` 和 `MODERATION_API_TOKEN`。服务直接读取环境变量。
 
@@ -11,7 +15,7 @@ cargo build --locked --release
 ./target/release/content-moderation
 ```
 
-默认监听 `127.0.0.1:18181`。跨主机调用通过受控的内网入口转发。调用方使用共享的 `MODERATION_API_TOKEN`，持有该令牌的调用方可以查询已知 ID 的任务。`GET /healthz` 返回 `204`，用于进程探活。
+默认监听 `127.0.0.1:18181`。持有共享令牌 `MODERATION_API_TOKEN` 的调用方可以查询已知 ID 的任务。`GET /healthz` 返回 `204`，用于进程探活。
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
