@@ -34,7 +34,9 @@ pub async fn run(
             };
             let model = model.clone();
             tasks.spawn(async move {
+                let started=std::time::Instant::now();
                 let result = model.classify(&job).await;
+                tracing::info!(job_id=%job.id, attempt=job.attempt, elapsed_ms=started.elapsed().as_millis(), "Moderation upstream completed");
                 (job.id, job.attempt, result)
             });
         }

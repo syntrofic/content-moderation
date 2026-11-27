@@ -34,6 +34,61 @@ const TOKEN: &str = "test-token";
 const POLICY: &str = "test policy";
 
 #[tokio::test]
+async fn forty_eight_reviews_run_together_and_status_wakes_on_completion() {
+    let batch = Arc::new(tokio::sync::Barrier::new(49));
+    let gate = batch.clone();
+    let upstream = Router::new().route(
+        "/api/alpha/decisions",
+        post(move || {
+            let gate = gate.clone();
+            async move {
+                gate.wait().await;
+                answer("approved")
+            }
+        }),
+    );
+    let (base, _server) = serve(upstream).await;
+    let service = TestService::start(&base, 48, 96).await;
+    let mut paths = Vec::new();
+    for _ in 0..48 {
+        let response = service
+            .post()
+            .header("Prefer", "wait=2")
+            .json(&json!({"text":"landscape"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.headers()[header::RETRY_AFTER], "0");
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        paths.push(
+            response.json::<Value>().await.unwrap()["status_url"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        );
+    }
+    let client = service.http.clone();
+    let first = service.url(&paths[0]);
+    let waiting = tokio::spawn(async move {
+        client
+            .get(first)
+            .bearer_auth(TOKEN)
+            .header("Prefer", "wait=2")
+            .send()
+            .await
+            .unwrap()
+    });
+    tokio::time::timeout(Duration::from_secs(8), batch.wait())
+        .await
+        .expect("48 concurrent model calls");
+    assert_eq!(waiting.await.unwrap().text().await.unwrap(), "合格");
+    for path in paths {
+        assert_eq!(service.result(&path).await.text().await.unwrap(), "合格");
+    }
+    service.shutdown().await;
+}
+
+#[tokio::test]
 async fn accepts_text_and_image_with_a_bounded_queue() {
     let (send, mut observed) = mpsc::channel(4);
     let gate = Arc::new(Semaphore::new(0));

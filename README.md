@@ -56,7 +56,7 @@ curl -i http://127.0.0.1:18181/v1/jobs \
   --data-binary @photo.jpg
 ```
 
-提交成功返回 `202`，JSON 包含 `id` 和 `status_url`，`Location` 也提供查询路径。用同一令牌请求 `GET` 查询路径，并按响应的 `Retry-After` 轮询。
+提交成功返回 `202`，JSON 包含 `id` 和 `status_url`，`Location` 也提供查询路径。用同一令牌请求 `GET` 查询路径，并按响应的 `Retry-After` 轮询。提交和查询均可发送 `Prefer: wait=2`。提交成功后可立即查询，查询最多异步等待 2 秒，结果写入后立即返回。
 
 | HTTP | 查询响应 |
 | --- | --- |

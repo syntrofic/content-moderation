@@ -63,6 +63,7 @@ pub enum Completion {
 pub struct Store {
     connection: Arc<Mutex<Connection>>,
     retention: u32,
+    pub completed: tokio::sync::broadcast::Sender<String>,
 }
 
 impl Store {
@@ -107,7 +108,7 @@ impl Store {
                  UPDATE jobs SET status = 'queued', attempts = attempts - 1, ready_at = unixepoch()
                  WHERE status = 'running';",
             )?;
-            Ok((Self { connection: Arc::new(Mutex::new(conn)), retention }, lock))
+            Ok((Self { connection: Arc::new(Mutex::new(conn)), retention, completed: tokio::sync::broadcast::channel(256).0 }, lock))
         })
         .await
         .context("open SQLite task failed")?
@@ -194,6 +195,8 @@ impl Store {
     }
 
     pub async fn complete(&self, id: String, outcome: Completion) -> Result<()> {
+        let terminal = !matches!(outcome, Completion::Retry(_));
+        let finished_id = id.clone();
         self.query(move |conn| {
             let changed = if let Completion::Retry(delay) = outcome {
                 conn.execute(
@@ -215,7 +218,11 @@ impl Store {
             };
             ensure!(changed == 1, "job was not running when completed");
             Ok(())
-        }).await
+        }).await?;
+        if terminal {
+            let _ = self.completed.send(finished_id);
+        }
+        Ok(())
     }
 
     pub async fn cleanup(&self) -> Result<()> {

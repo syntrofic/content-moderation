@@ -34,6 +34,7 @@ pub struct App {
     policy: Arc<str>,
     token_hash: [u8; 32],
     uploads: Arc<Semaphore>,
+    waiting: Arc<Semaphore>,
 }
 
 impl App {
@@ -50,7 +51,8 @@ impl App {
             capacity,
             policy: policy.into(),
             token_hash: Sha256::digest(token.as_bytes()).into(),
-            uploads: Arc::new(Semaphore::new(capacity.min(8) as usize)),
+            uploads: Arc::new(Semaphore::new(capacity.min(48) as usize)),
+            waiting: Arc::new(Semaphore::new(capacity.min(192) as usize)),
         }
     }
 }
@@ -100,6 +102,10 @@ struct TextInput {
 }
 
 async fn submit(State(app): State<App>, request: Request) -> Response {
+    let immediate_status = request
+        .headers()
+        .get("prefer")
+        .is_some_and(|v| v == "wait=2");
     let Some(kind) = input_kind(request.headers()) else {
         return error(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -160,7 +166,13 @@ async fn submit(State(app): State<App>, request: Request) -> Response {
             let url = format!("/v1/jobs/{id}");
             (
                 StatusCode::ACCEPTED,
-                [(header::LOCATION, url.as_str()), (header::RETRY_AFTER, "1")],
+                [
+                    (header::LOCATION, url.as_str()),
+                    (
+                        header::RETRY_AFTER,
+                        if immediate_status { "0" } else { "1" },
+                    ),
+                ],
                 Json(json!({"id": id, "status_url": url})),
             )
                 .into_response()
@@ -170,15 +182,34 @@ async fn submit(State(app): State<App>, request: Request) -> Response {
     }
 }
 
-async fn status(State(app): State<App>, Path(id): Path<String>) -> Response {
+async fn status(State(app): State<App>, Path(id): Path<String>, headers: HeaderMap) -> Response {
     let Ok(id) = Uuid::parse_str(&id) else {
         return error(StatusCode::NOT_FOUND, "job_not_found");
     };
-    match app.store.status(id.to_string()).await {
+    let id = id.to_string();
+    let mut events = app.store.completed.subscribe();
+    let mut result = app.store.status(id.clone()).await;
+    let mut waited = false;
+    if matches!(result, Ok(Some(JobStatus::Queued | JobStatus::Running)))
+        && headers.get("prefer").is_some_and(|v| v == "wait=2")
+        && let Ok(_permit) = app.waiting.try_acquire()
+    {
+        let signal = async {
+            while let Ok(completed) = events.recv().await {
+                if completed == id {
+                    break;
+                }
+            }
+        };
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), signal).await;
+        waited = true;
+        result = app.store.status(id).await;
+    }
+    match result {
         Ok(Some(JobStatus::Completed(verdict))) => verdict.label().into_response(),
         Ok(Some(JobStatus::Failed(code))) => error(StatusCode::BAD_GATEWAY, &code),
-        Ok(Some(JobStatus::Queued)) => pending("queued"),
-        Ok(Some(JobStatus::Running)) => pending("running"),
+        Ok(Some(JobStatus::Queued)) => pending("queued", waited),
+        Ok(Some(JobStatus::Running)) => pending("running", waited),
         Ok(None) => error(StatusCode::NOT_FOUND, "job_not_found"),
         Err(problem) => db_error(problem),
     }
@@ -207,10 +238,10 @@ fn image_dimensions(body: &[u8], kind: InputKind) -> Option<(u32, u32)> {
     .filter(|&(width, height)| width > 0 && height > 0)
 }
 
-fn pending(status: &str) -> Response {
+fn pending(status: &str, waited: bool) -> Response {
     (
         StatusCode::ACCEPTED,
-        [(header::RETRY_AFTER, "1")],
+        [(header::RETRY_AFTER, if waited { "0" } else { "1" })],
         Json(json!({"status": status})),
     )
         .into_response()
