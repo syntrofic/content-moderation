@@ -1,6 +1,6 @@
 use crate::{
     api,
-    decisions::{Client, Verdict},
+    decisions::{Client, DEFAULT_REJECT_THRESHOLD, Verdict},
     store::{Completion, InputKind, JobStatus, Store},
     worker,
 };
@@ -45,12 +45,11 @@ async fn accepts_text_and_image_with_a_bounded_queue() {
                 assert_eq!(headers[header::AUTHORIZATION], "Bearer test-upstream");
                 send.send(body.clone()).await.unwrap();
                 gate.acquire().await.unwrap().forget();
-                let choice = if body["state"].is_string() {
-                    "approved"
-                } else {
-                    "rejected"
-                };
-                answer(choice)
+                let mut response = answer("approved");
+                if body["state"].is_array() {
+                    response.0["answers"]["political"]["noul"] = json!(DEFAULT_REJECT_THRESHOLD);
+                }
+                response
             }
         }),
     );
@@ -106,6 +105,10 @@ async fn accepts_text_and_image_with_a_bounded_queue() {
         assert_eq!(question["type"], "choice");
         assert_eq!(question["instructions"], POLICY);
         assert_eq!(question["criteria"].as_object().unwrap().len(), 2);
+        for category in ["sexual", "political", "gore", "violence"] {
+            assert_eq!(body["questions"][category]["type"], "noul");
+            assert!(body["questions"][category]["instructions"].is_string());
+        }
     }
     assert_eq!(requests[0]["state"], "例会改到周四");
     assert_eq!(
@@ -230,7 +233,13 @@ async fn mock_retry(
 }
 
 fn answer(choice: &str) -> Json<Value> {
-    Json(json!({ "answers": { "moderation": { "type": "choice", "choice": choice } } }))
+    Json(json!({ "answers": {
+        "sexual": { "type": "noul", "noul": 0.01 },
+        "political": { "type": "noul", "noul": 0.01 },
+        "gore": { "type": "noul", "noul": 0.01 },
+        "violence": { "type": "noul", "noul": 0.01 },
+        "moderation": { "type": "choice", "choice": choice }
+    } }))
 }
 
 async fn serve(app: Router) -> (String, JoinHandle<()>) {
@@ -297,9 +306,13 @@ impl TestService {
             TOKEN,
         ));
         let (base, server) = serve(app).await;
-        let model = Client::new("test-upstream", Duration::from_secs(10))
-            .unwrap()
-            .with_endpoint(&format!("{upstream}/api/alpha/decisions"));
+        let model = Client::new(
+            "test-upstream",
+            Duration::from_secs(10),
+            DEFAULT_REJECT_THRESHOLD,
+        )
+        .unwrap()
+        .with_endpoint(&format!("{upstream}/api/alpha/decisions"));
         let shutdown = CancellationToken::new();
         let cancel = shutdown.clone();
         let worker =

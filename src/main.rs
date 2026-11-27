@@ -29,9 +29,20 @@ async fn main() -> Result<()> {
     let data = PathBuf::from(setting("MODERATION_DATA", "data")?);
     let policy = load_policy()?;
     let token = required_token("MODERATION_API_TOKEN")?;
+    let reject_threshold: f64 = setting(
+        "MODERATION_REJECT_THRESHOLD",
+        &decisions::DEFAULT_REJECT_THRESHOLD.to_string(),
+    )?
+    .parse()
+    .context("MODERATION_REJECT_THRESHOLD must be a decimal probability")?;
+    ensure!(
+        reject_threshold > 0.0 && reject_threshold < 1.0,
+        "MODERATION_REJECT_THRESHOLD must be between 0 and 1 (exclusive)"
+    );
     let model = decisions::Client::new(
         &required_token("OPENROUTER_API_KEY")?,
         Duration::from_secs(u64::from(timeout)),
+        reject_threshold,
     )?;
 
     let listener = TcpListener::bind(listen)
@@ -48,7 +59,7 @@ async fn main() -> Result<()> {
         &token,
     ));
 
-    tracing::info!(address = %listener.local_addr()?, workers, capacity, "Moderation service listening");
+    tracing::info!(address = %listener.local_addr()?, workers, capacity, reject_threshold, "Moderation service listening");
     let server_shutdown = shutdown.clone();
     let server = async {
         axum::serve(listener, app)

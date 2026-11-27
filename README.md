@@ -23,9 +23,14 @@ cargo build --locked --release
 | `MODERATION_CAPACITY` | `32` | 排队、执行和等待重试的任务总上限，范围 `1–1024`，至少等于并发数 |
 | `MODERATION_RESULT_TTL_SECS` | `1800` | 终态可查询时长，范围 `1–86400` 秒 |
 | `MODERATION_UPSTREAM_TIMEOUT_SECS` | `20` | 单次 OpenRouter 调用超时，范围 `1–120` 秒 |
-| `MODERATION_POLICY_FILE` | [内置规则](policy.txt) | 可选 UTF-8 规则文件，最多 8192 字节，重启后应用于新任务 |
+| `MODERATION_REJECT_THRESHOLD` | `0.40` | 四项必审类别的拦截分数，大于 0 且小于 1，进程启动时读取 |
+| `MODERATION_POLICY_FILE` | [内置规则](policy.txt) | 可选的附加规则文件，UTF-8，最多 8192 字节，重启后应用于新任务 |
 
-默认规则覆盖露骨色情、严重暴力与威胁、仇恨与骚扰、诈骗和隐私泄露。
+### 审核规则
+
+一次模型调用分别判断色情、政治、血腥、暴力。每类返回 `0–1` 的概率，任意一类达到或超过阈值即判为 `不合格`。规则覆盖正文、画面和图中文字，包括中立政治新闻、虚构暴力和非血腥的肢体暴力。附加规则仍覆盖仇恨、严重骚扰、诈骗和隐私泄露等内容，也可通过规则文件替换。四项必审类别独立执行。
+
+`0.40` 是偏向拦截疑似内容的初始值。降低阈值会扩大拦截范围，提高阈值会减少误拦但增加漏审可能。AWS Rekognition 的 `50%` 默认值是返回标签的阈值。腾讯云数据万象把高于 60 分且不超过 90 分的图片视为疑似。各服务有自己的评分尺度。 [AWS 阈值文档](https://docs.aws.amazon.com/rekognition/latest/dg/moderation-api.html) · [腾讯云评分说明](https://cloud.tencent.com/document/faq/460/86590)
 
 ## 接口
 
