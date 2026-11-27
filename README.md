@@ -4,7 +4,7 @@ Rust HTTP 服务，接收一段文字或一张图片，通过 OpenRouter Decisio
 
 ## 公司内网接入
 
-生产服务运行在 RackNerd。RackNerd 上的应用后端直接调用 `http://127.0.0.1:18181`，其他受控主机通过内网通道或 SSH 隧道访问。部署时将运维仓 `credentials/apps/content-moderation/secrets.json` 中的 `api_token` 注入业务后端。提交和查询任务都使用 `Authorization: Bearer <token>`。 [部署与运维手册](https://github.com/syntrofic/secret/tree/main/services/content-moderation)
+生产服务运行在 RackNerd。RackNerd 上的应用后端直接调用 `http://127.0.0.1:18181`，其他受控主机通过内网通道或 SSH 隧道访问。部署时将运维仓 `credentials/apps/content-moderation/secrets.json` 中的 `api_token` 注入业务后端。提交和查询任务都使用 `Authorization: Bearer <token>`。 [思源接入文档](https://kb.syntrofic.com/?id=20261128013509-zjgzsa0) · [部署与运维手册](https://github.com/syntrofic/secret/tree/main/services/content-moderation)
 
 ## 本地运行
 
