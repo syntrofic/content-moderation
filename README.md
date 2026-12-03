@@ -2,9 +2,9 @@
 
 Rust HTTP 服务，接收一段文字或一张图片，通过 OpenRouter Decisions API 调用 `liquid/d1.2`。沿用图片服务的异步提交、轮询和后台并发处理方式。任务完成时，响应正文为 `合格` 或 `不合格`。 [模型文档](https://openrouter.ai/liquid/d1.2/)
 
-## 公司内网接入
+## 接入
 
-生产服务运行在 RackNerd。RackNerd 上的应用后端直接调用 `http://127.0.0.1:18181`，其他受控主机通过内网通道或 SSH 隧道访问。部署时将运维仓 `credentials/apps/content-moderation/secrets.json` 中的 `api_token` 注入业务后端。提交和查询任务都使用 `Authorization: Bearer <token>`。 [思源接入文档](https://kb.syntrofic.com/?id=20261128013509-zjgzsa0) · [部署与运维手册](https://github.com/syntrofic/secret/tree/main/services/content-moderation)
+令牌由部署系统通过环境变量注入。调用方使用 `Authorization: Bearer <token>` 提交和查询任务。
 
 ## 本地运行
 
@@ -15,13 +15,13 @@ cargo build --locked --release
 ./target/release/content-moderation
 ```
 
-默认监听 `127.0.0.1:18181`。持有共享令牌 `MODERATION_API_TOKEN` 的调用方可以查询已知 ID 的任务。`GET /healthz` 返回 `204`，用于进程探活。
+默认监听本机回环地址，具体地址由 `MODERATION_LISTEN` 决定。持有共享令牌 `MODERATION_API_TOKEN` 的调用方可以查询已知 ID 的任务。`GET /healthz` 返回 `204`，用于进程探活。
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
 | `OPENROUTER_API_KEY` | 必填 | OpenRouter API 密钥 |
 | `MODERATION_API_TOKEN` | 必填 | 内网服务 Bearer 令牌 |
-| `MODERATION_LISTEN` | `127.0.0.1:18181` | HTTP 监听地址 |
+| `MODERATION_LISTEN` | 本机回环地址 | HTTP 监听地址 |
 | `MODERATION_DATA` | `data` | SQLite 数据目录，每个目录由一个进程独占 |
 | `MODERATION_WORKERS` | `4` | OpenRouter 最大并发，范围 `1–64` |
 | `MODERATION_CAPACITY` | `32` | 排队、执行和等待重试的任务总上限，范围 `1–1024`，至少等于并发数 |
@@ -41,7 +41,7 @@ cargo build --locked --release
 文字用 JSON 提交，`text` 最多 16,000 UTF-8 字节。
 
 ```sh
-curl -i http://127.0.0.1:18181/v1/jobs \
+curl -i "http://$MODERATION_LISTEN/v1/jobs" \
   -H "Authorization: Bearer $MODERATION_API_TOKEN" \
   -H 'Content-Type: application/json' \
   --data-binary '{"text":"团队例会改到周四下午。"}'
@@ -50,7 +50,7 @@ curl -i http://127.0.0.1:18181/v1/jobs \
 图片以原始字节提交，支持静态 JPEG、PNG、WebP。单张最多 3,250,000 字节，按每边向上取整划分后最多 10,000 个 32×32 像素块。 [OpenRouter 图片限制](https://openrouter.ai/docs/guides/community/multimodal-decisions#limits)
 
 ```sh
-curl -i http://127.0.0.1:18181/v1/jobs \
+curl -i "http://$MODERATION_LISTEN/v1/jobs" \
   -H "Authorization: Bearer $MODERATION_API_TOKEN" \
   -H 'Content-Type: image/jpeg' \
   --data-binary @photo.jpg
@@ -78,3 +78,7 @@ cargo test --locked
 ```
 
 测试用本地模拟上游验证请求格式、二分类响应、并发上限、重试、错误处理和任务恢复。
+
+## License
+
+本项目采用 [MIT](LICENSE-MIT) 或 [Apache-2.0](LICENSE-APACHE) 双重许可，任选其一即可。
